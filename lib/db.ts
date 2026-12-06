@@ -53,6 +53,18 @@ function seedGreg(d: DatabaseSync) {
 }
 export function listProjects(): Project[] { return (db().prepare("SELECT payload FROM projects ORDER BY updated_at DESC").all() as unknown as { payload: string }[]).map(x => JSON.parse(x.payload)); }
 export function getProject(id: string): Project | undefined { const r = db().prepare("SELECT payload FROM projects WHERE id=?").get(id) as { payload: string } | undefined; return r && JSON.parse(r.payload); }
+export function deleteProject(id: string) {
+  const d = db();
+  if (!getProject(id)) return false;
+  d.exec("BEGIN IMMEDIATE");
+  try {
+    d.prepare("DELETE FROM events WHERE project_id=?").run(id);
+    d.prepare("DELETE FROM quote_revisions WHERE project_id=?").run(id);
+    d.prepare("DELETE FROM projects WHERE id=?").run(id);
+    d.exec("COMMIT");
+    return true;
+  } catch (e) { d.exec("ROLLBACK"); throw e; }
+}
 export function saveProject(project: Project, expectedRevision?: number) {
   const d = db(); const existing = getProject(project.id); if (expectedRevision !== undefined && existing && existing.revision !== expectedRevision) throw new Error("This project changed in another tab. Refresh before saving.");
   const next = { ...project, revision: (existing?.revision || 0) + 1, updatedAt: new Date().toISOString() };
