@@ -47,6 +47,8 @@ function seedGreg(d: DatabaseSync) {
     const put = d.prepare("INSERT OR IGNORE INTO products (id,catalog_version_id,payload) VALUES (?,?,?)");
     for (const p of gregCatalog) put.run(p.id, "greg-v1", JSON.stringify(p));
     d.exec("COMMIT");
+    const handoff = path.join(root, "private-catalog", "greg-catalog-v1.json");
+    if (!fs.existsSync(handoff)) { fs.mkdirSync(path.dirname(handoff), { recursive: true }); fs.writeFileSync(handoff, JSON.stringify({ version: "greg-v1", exportedAt: now, products: gregCatalog }, null, 2), { mode: 0o600 }); }
   } catch (e) { d.exec("ROLLBACK"); throw e; }
 }
 export function listProjects(): Project[] { return (db().prepare("SELECT payload FROM projects ORDER BY updated_at DESC").all() as unknown as { payload: string }[]).map(x => JSON.parse(x.payload)); }
