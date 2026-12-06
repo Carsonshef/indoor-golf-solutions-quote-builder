@@ -8,8 +8,8 @@ describe("recommendation engine", () => {
     expect(configs[0].rules.some(x => x.id === "LM_HEIGHT_001" && x.outcome === "exclude")).toBe(true);
   });
   it("keeps unmeasured spaces in review and scores the provisional priority profile", () => {
-    const configs = recommend({ clearHeightInches: 114, handedness: "both", widthInches: 170, purpose: "improvement", playingAbility: 74, ballAccuracy: 5, clubAccuracy: 5, development: "strong", outcome: "handicap" }, gregCatalog);
+    const configs = recommend({ clearHeightInches: 114, handedness: "both", widthInches: 170, purpose: "improvement", handicap: 4, ballAccuracy: 5, clubAccuracy: 5, development: "strong", outcome: "handicap" }, gregCatalog);
     expect(configs[0].feasibility).toBe("needs_review");
-    expect(launchMonitorPriority({ playingAbility: 74, purpose: "improvement", ballAccuracy: 5, clubAccuracy: 5, development: "strong", outcome: "handicap" }).score).toBe(100);
+    expect(launchMonitorPriority({ handicap: 4, purpose: "improvement", ballAccuracy: 5, clubAccuracy: 5, development: "strong", outcome: "handicap" }).score).toBe(100);
   });
 });

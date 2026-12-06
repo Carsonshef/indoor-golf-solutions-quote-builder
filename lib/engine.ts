@@ -6,12 +6,16 @@ const byName = (catalog: Product[], part: string) => catalog.find(p => p.display
 const priced = (catalog: Product[], ids: string[]) => ids.reduce((sum, id) => sum + (catalog.find(p => p.id === id)?.priceCents || 0), 0);
 
 export function launchMonitorPriority(intake: Intake) {
-  const score = n(intake.playingAbility) < 75 ? 20 : n(intake.playingAbility) <= 80 ? 17 : n(intake.playingAbility) <= 89 ? 12 : n(intake.playingAbility) <= 99 ? 6 : 0;
-  const purpose = String(intake.purpose || ""); const purposeScore = purpose.includes("improvement") ? (purpose.includes("entertainment") ? 15 : 25) : purpose.includes("entertainment") ? 0 : 0;
+  // New intakes use handicap index. Keep the old score field as a one-time compatibility fallback for existing drafts.
+  const handicap = n(intake.handicap);
+  const legacyScore = n(intake.playingAbility);
+  const abilityScore = Number.isFinite(handicap) && handicap >= 0 ? handicap <= 5 ? 20 : handicap <= 10 ? 17 : handicap <= 19 ? 12 : handicap <= 29 ? 6 : 0 : legacyScore < 75 ? 20 : legacyScore <= 80 ? 17 : legacyScore <= 89 ? 12 : legacyScore <= 99 ? 6 : 0;
+  const purpose = String(intake.purpose || ""); const purposeScore = purpose === "improvement" ? 25 : purpose === "mixed" ? 15 : 0;
   const accuracy = (Math.max(1, n(intake.ballAccuracy) || 1) - 1) * 5 + (Math.max(1, n(intake.clubAccuracy) || 1) - 1) * 5;
   const development = intake.development === "strong" ? 5 : intake.development === "moderate" ? 3 : 0;
   const outcome = intake.outcome === "handicap" ? 10 : 0;
-  return { score: score + purposeScore + accuracy + development + outcome, band: score + purposeScore + accuracy + development + outcome >= 80 ? "very high" : score + purposeScore + accuracy + development + outcome >= 60 ? "high" : score + purposeScore + accuracy + development + outcome >= 40 ? "moderate" : "lower" };
+  const score = abilityScore + purposeScore + accuracy + development + outcome;
+  return { score, band: score >= 80 ? "very high" : score >= 60 ? "high" : score >= 40 ? "moderate" : "lower", factors: { abilityScore, purposeScore, accuracy, development, outcome } };
 }
 
 export function recommend(intake: Intake, catalog: Product[]): Configuration[] {
@@ -35,7 +39,8 @@ export function recommend(intake: Intake, catalog: Product[]): Configuration[] {
   const feasibility: Feasibility = physicalExcluded ? "excluded" : baseRules.some(r => r.outcome === "review") ? "needs_review" : "verified";
   const pending = [...baseRules.filter(r => r.outcome === "review").map(r => r.title), "Screen/cage formulas require measured dimensions", "Software compatibility and recurring price require verified evidence"];
   const priority = launchMonitorPriority(intake);
-  const primary: Configuration = { id: "primary", name: "Balanced simulator", feasibility, reason: `Launch-monitor upgrade priority: ${priority.band} (${priority.score}/100 provisional profile). ${install}`, productIds: ids, optionalIds: touchscreen ? [touchscreen] : [], knownTotalCents: priced(catalog, ids), pending, rules: baseRules, installation: install };
+  const handicapSummary = Number.isFinite(n(intake.handicap)) ? `Handicap ${n(intake.handicap)} contributed ${priority.factors.abilityScore}/20.` : "Handicap not yet supplied; the priority profile is provisional.";
+  const primary: Configuration = { id: "primary", name: "Balanced simulator", feasibility, reason: `Launch-monitor upgrade priority: ${priority.band} (${priority.score}/100 provisional profile). ${handicapSummary} ${install}`, productIds: ids, optionalIds: touchscreen ? [touchscreen] : [], knownTotalCents: priced(catalog, ids), pending, rules: baseRules, installation: install };
   const valueMonitor = byName(catalog, "EYE MINI Lite") || byName(catalog, "GC3");
   const value = { ...primary, id: "value", name: "Value-focused floor monitor", reason: "Preserves core practice use while carrying required protection and installation review.", productIds: [valueMonitor, pc, projector, cage].filter((x): x is string => Boolean(x)), knownTotalCents: priced(catalog, [valueMonitor, pc, projector, cage].filter((x): x is string => Boolean(x))) };
   const premiumMonitor = byName(catalog, "Trackman IO-Pro") || selectedMonitor;
