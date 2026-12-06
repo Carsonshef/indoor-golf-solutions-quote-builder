@@ -1,0 +1,12 @@
+node_modules/
+.next/
+coverage/
+.env*
+!.env.example
+*.log
+local-data/
+private-catalog/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

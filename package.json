@@ -1,0 +1,35 @@
+{
+  "name": "indoor-golf-solutions-quote-builder",
+  "version": "0.1.0",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "node ./node_modules/next/dist/bin/next dev",
+    "build": "node ./node_modules/next/dist/bin/next build",
+    "start": "node ./node_modules/next/dist/bin/next start",
+    "lint": "eslint .",
+    "test": "node ./node_modules/vitest/vitest.mjs run",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "catalog:seed": "tsx scripts/seed-catalog.ts",
+    "demo:reset": "tsx scripts/demo-reset.ts",
+    "backup": "tsx scripts/backup.ts",
+    "catalog:export": "tsx scripts/export-catalog.ts"
+  },
+  "dependencies": {
+    "next": "16.1.6",
+    "pdf-lib": "1.17.1",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "eslint": "9.39.1",
+    "eslint-config-next": "16.1.6",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "vitest": "4.0.16"
+  }
+}
