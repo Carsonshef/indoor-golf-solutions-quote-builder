@@ -13,7 +13,7 @@ No secret is stored in GitHub or sent to a browser. The site only knows the Supa
 ## Roles
 
 - **Owner**: signs in, sees every project and manages Settings.
-- **Operator** (optional): an extra staff account. Create the user in Supabase Auth, then set its profile role to `operator`; they see only the customers they sent a questionnaire to.
+- **Operator / extra owner**: creates their own account with **Create account** on the sign-in page. It has no access until the owner runs `update public.profiles set role = 'operator' (or 'owner'), active = true where email = '...';` in the Supabase SQL Editor. Operators see only the customers they sent a questionnaire to.
 - **Customer**: needs no account. Fills in the private questionnaire link an operator emailed.
 
 ## One-time setup
