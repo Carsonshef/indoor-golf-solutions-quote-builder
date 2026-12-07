@@ -66,9 +66,21 @@ create policy "team reads own questionnaires" on public.questionnaire_invites fo
 
 insert into storage.buckets (id, name, public) values ('room-images', 'room-images', false) on conflict (id) do nothing;
 drop policy if exists "customer uploads own room images" on storage.objects;
-drop policy if exists "customer reads own room images" on storage.objects;
 create policy "customer uploads own room images" on storage.objects for insert to authenticated with check (bucket_id = 'room-images' and (storage.foldername(name))[2] = auth.uid()::text);
-create policy "customer reads own room images" on storage.objects for select to authenticated using (bucket_id = 'room-images' and ((storage.foldername(name))[2] = auth.uid()::text or public.is_operator()));
+drop policy if exists "customer reads own room images" on storage.objects;
+create policy "customer reads own room images" on storage.objects for select to authenticated using (
+  bucket_id = 'room-images' and (
+    (storage.foldername(name))[2] = auth.uid()::text
+    or public.is_owner()
+    or exists (select 1 from public.projects p where p.assigned_operator_id = auth.uid() and (p.design->>'roomSourcePath' = name or p.design->>'roomConceptPath' = name))
+  )
+);
+
+-- Private key storage for the Settings screen. No policies exist, so browsers can never read it;
+-- only Edge Functions (service role) can.
+create table if not exists public.app_settings (key text primary key, value text not null, updated_at timestamptz not null default now());
+alter table public.app_settings enable row level security;
+revoke all on public.app_settings from anon, authenticated;
 
 -- Operator self sign-up: every new (non-anonymous) account gets a powerless 'customer' profile.
 -- The owner promotes it to operator from the Team screen.
