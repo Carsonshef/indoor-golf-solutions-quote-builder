@@ -1,38 +1,62 @@
-# Indoor Golf Solutions Simulator Quote Builder
+# Indoor Golf Solutions Quote Builder
 
-Local-first, single-operator simulator intake, feasibility, pricing and proposal workspace for Greg. It never sends email, publishes a site, or uses an AI key by default.
+Static customer intake and protected operator workspace for indoor-golf simulator planning. GitHub Pages hosts the website; Supabase provides the database, authentication, private room-image storage, AI image generation, and approved-email actions.
 
-## First use
+```text
+GitHub repository → GitHub Pages static site
+                       ↓
+Supabase → Postgres • magic-link operator auth • private Storage • Edge Functions
+                                      ↓
+                         OpenAI (image concept) and Resend (approved email)
+```
 
-1. Install Node 22+, then run `npm ci` and `npm run dev` in this folder.
-2. Open the printed localhost URL. The app creates `%LOCALAPPDATA%\IndoorGolfSolutions\indoor-golf.sqlite` and loads both a synthetic demo catalog and the private Greg price catalog from the supplied Quote Estimator snapshot.
-3. Create a project, complete the Room & players / Preferences fields, then use **Review fit & ranked setups**.
-4. Select a non-excluded configuration, enter an approval note for any preliminary estimate, choose the preview option, then download the PDF, email draft, or internal CSV order sheet.
-5. Change **Sent** and **Accepted** only after the matching manual action. After acceptance, use **Install brief** to preserve field-verification items.
+No secret is stored in GitHub source or sent to a customer browser. The only browser values are the Supabase project URL and publishable key. OpenAI, Resend, and Supabase service-role keys are configured as Supabase Edge Function secrets.
 
-## Commands
+## One-time setup
 
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Local development server (localhost). |
-| `npm run build && npm start` | Production smoke run. |
-| `npm run db:migrate` | Create/upgrade local SQLite tables. |
-| `npm run catalog:seed` | Idempotently load Greg's private workbook snapshot and create the handoff file. |
-| `npm run catalog:export` | Create a CSV template/export. |
-| `npm run demo:reset` | Remove local project/quote demo records, retaining catalogs. |
-| `npm run backup` | Copy SQLite, attachments and private catalog together into a timestamped backup. |
-| `npm test` | Domain-rule fixtures. |
+1. Create a Supabase project. In **Authentication**, enable Email (magic link) and Anonymous Sign-ins. Add the final Pages URL and local URL to Auth redirect URLs.
+2. In the Supabase SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql).
+3. Sign in once through the operator page with the intended business email. In Supabase Auth, copy that user UUID, then run the final commented `profiles` command in `schema.sql` to make it an operator.
+4. Set Supabase Edge Function secrets:
 
-The catalog handoff file is `%LOCALAPPDATA%\IndoorGolfSolutions\private-catalog\greg-catalog-v1.json`. Copy it only through a private channel to another operator machine, then run the import/seed command there. It includes catalog data only—no customer records or attachments.
+   ```text
+   OPENAI_API_KEY=...
+   OPENAI_VISION_MODEL=gpt-6.2-astra
+   RESEND_API_KEY=...
+   EMAIL_FROM=Indoor Golf Solutions <quotes@yourdomain.com>
+   ```
 
-## Important assumptions deliberately shown in the app
+5. Deploy the two functions from the Supabase CLI:
 
-- The Quote Estimator snapshot is preserved as source names and rows. Formula/range/TBD pricing stays pending; it is not silently converted to a fixed amount.
-- BenQ LK936ST retains the source discrepancy: its name says 5000 lumen while the source cell says 5100.
-- 108, 114 and 180 inch boundaries use the inclusive screening interpretation. Unknown room depth, clear height, swing clearance, obstruction, throw or manufacturer specification never becomes a verified fit.
-- Software compatibility, subscriptions, freight, tax, curtain pricing and model-specific mounting requirements require Greg/manufacturer evidence before a confirmed proposal.
-- The built-in room preview is an optional local concept. No customer image is sent externally. An optional server-side image-edit adapter should be enabled only after consent and an API key are configured.
+   ```text
+   supabase functions deploy room-concept
+   supabase functions deploy send-proposal
+   ```
 
-## Data safety
+6. In GitHub repository **Settings → Secrets and variables → Actions**, add:
 
-The application uses SQLite foreign keys, transactions and revision checks. Pricing/recommendation is server-side. Local data, private catalog handoffs, attachments, databases and keys are ignored by Git. Every export is derived from the current saved revision; it does not imply delivery or acceptance.
+   ```text
+   NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
+   ```
+
+7. In GitHub **Settings → Pages**, set Source to **GitHub Actions**. Push to `master`; the included workflow publishes the `out/` static build. The first address is normally `https://carsonshef.github.io/indoor-golf-solutions-quote-builder/` until a custom domain is connected.
+
+## Local verification
+
+```text
+npm ci
+npm run build
+npm test
+```
+
+Copy `.env.example` to `.env.local` only for the two public Supabase browser values. Do not put OpenAI, Resend, Gmail, or service-role keys there.
+
+## Operator workflow
+
+1. Share the customer intake link.
+2. Customer supplies room measurements, handicap/goals, preferences, budget, and optional photo.
+3. Operator signs in by magic link, reviews responses, chooses a setup, and approves/retries any visual.
+4. Only the operator can send the final proposal.
+
+Room concepts are visual planning aids only; they never verify room fit, installation, safety, or final pricing.
