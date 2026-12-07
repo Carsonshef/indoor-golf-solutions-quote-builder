@@ -40,6 +40,35 @@ create table if not exists public.questionnaire_invites (
 );
 create index if not exists questionnaire_invites_operator_idx on public.questionnaire_invites (operator_id, created_at desc);
 
+-- The customer function locks one invite, creates one assigned project, then marks
+-- the invite complete in the same transaction. A failed insert rolls all of it back,
+-- so the customer can safely retry; concurrent requests can create at most one project.
+create or replace function public.submit_questionnaire_invite(
+  p_token uuid, p_customer_name text, p_email text, p_phone text, p_location text,
+  p_timeline text, p_notes text, p_intake jsonb, p_design jsonb
+) returns public.projects
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_invite public.questionnaire_invites%rowtype;
+  v_project public.projects%rowtype;
+  v_email text := lower(trim(p_email));
+begin
+  select * into v_invite from public.questionnaire_invites where token = p_token for update;
+  if not found then raise exception 'This questionnaire link is invalid.'; end if;
+  if v_invite.completed_at is not null then raise exception 'This questionnaire link was already used. Please request a new private link.'; end if;
+  if v_invite.expires_at <= now() then raise exception 'This questionnaire link has expired. Please request a new private link.'; end if;
+  if lower(v_invite.customer_email) <> v_email then raise exception 'Please use the email address that received this questionnaire.'; end if;
+  if not exists (select 1 from public.profiles where id = v_invite.operator_id and active and role in ('owner','operator')) then raise exception 'This questionnaire link is no longer assigned to an active representative. Please request a new private link.'; end if;
+  insert into public.projects (owner_id,assigned_operator_id,customer_name,email,phone,location,timeline,notes,intake,design,status)
+  values (v_invite.operator_id,v_invite.operator_id,trim(p_customer_name),v_email,coalesce(p_phone,''),coalesce(p_location,''),coalesce(p_timeline,''),coalesce(p_notes,''),coalesce(p_intake,'{}'::jsonb),coalesce(p_design,'{}'::jsonb),'Needs review')
+  returning * into v_project;
+  update public.questionnaire_invites set completed_at = now() where id = v_invite.id;
+  return v_project;
+end;
+$$;
+revoke all on function public.submit_questionnaire_invite(uuid,text,text,text,text,text,text,jsonb,jsonb) from public;
+
 alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
 alter table public.questionnaire_invites enable row level security;

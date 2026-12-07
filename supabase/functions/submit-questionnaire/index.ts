@@ -1,24 +1,22 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type"};
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
 
-Deno.serve(async request => {
-  if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
-  try {
-    const { inviteToken, customerName, email, phone, location, timeline, notes, intake, design } = await request.json();
-    if (!String(customerName || "").trim() || !String(email || "").trim()) return json({ error: "Your name and email are required." }, 400);
-    const service = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    if (!inviteToken) return json({ error: "Use the private questionnaire link sent by your indoor golf representative." }, 400);
-    const { data: invite } = await service.from("questionnaire_invites").select("id, operator_id, customer_email").eq("token", inviteToken).is("completed_at", null).gt("expires_at", new Date().toISOString()).maybeSingle();
-    if (!invite) return json({ error: "This questionnaire link is invalid, expired, or was already used." }, 410);
-    if (invite.customer_email.toLowerCase() !== String(email).trim().toLowerCase()) return json({ error: "Please use the email address that received this questionnaire." }, 400);
-    // Claim the link atomically so it works only once; release it if saving fails.
-    const { data: claimed } = await service.from("questionnaire_invites").update({ completed_at: new Date().toISOString() }).eq("id", invite.id).is("completed_at", null).select("id").maybeSingle();
-    if (!claimed) return json({ error: "This questionnaire link was already used." }, 410);
-    const assignedOperatorId = invite.operator_id;
-    const { data: project, error } = await service.from("projects").insert({ owner_id: assignedOperatorId, assigned_operator_id: assignedOperatorId, customer_name: String(customerName).trim(), email: String(email).trim().toLowerCase(), phone: String(phone || ""), location: String(location || ""), timeline: String(timeline || ""), notes: String(notes || ""), intake: intake || {}, design: design || {}, status: "Needs review" }).select().single();
-    if (error) { await service.from("questionnaire_invites").update({ completed_at: null }).eq("id", invite.id); throw error; }
-    return json(project);
-  } catch (error) { return json({ error: error instanceof Error ? error.message : "We could not save your questionnaire." }, 500); }
+Deno.serve(async request=>{
+  if(request.method==="OPTIONS")return new Response("ok",{headers:cors});
+  try{
+    const body=await request.json();
+    const customerName=String(body.customerName||"").trim(),email=String(body.email||"").trim().toLowerCase(),inviteToken=String(body.inviteToken||"").trim();
+    if(!customerName||!email)return json({error:"Your name and email are required."},400);
+    if(!inviteToken)return json({error:"Use the private questionnaire link sent by your Indoor Golf Solutions representative."},400);
+    const service=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const {data,error}=await service.rpc("submit_questionnaire_invite",{p_token:inviteToken,p_customer_name:customerName,p_email:email,p_phone:String(body.phone||""),p_location:String(body.location||""),p_timeline:String(body.timeline||""),p_notes:String(body.notes||""),p_intake:body.intake||{},p_design:body.design||{}});
+    if(error){
+      const message=error.message||"We could not save your questionnaire.";
+      const status=message.includes("email address")?400:message.includes("expired")||message.includes("already used")||message.includes("invalid")?410:500;
+      return json({error:message},status);
+    }
+    return json(data);
+  }catch(error){return json({error:error instanceof Error?error.message:"We could not save your questionnaire. Your draft is still saved on this device; please try again."},500);}
 });
