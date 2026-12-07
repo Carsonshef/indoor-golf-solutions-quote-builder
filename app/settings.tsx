@@ -18,7 +18,7 @@ export function Settings() {
   const test = (action: "test-openai" | "test-email") => run(async () => (await testSettings(action)).message);
 
   return <div>
-    <div className="panelTitle"><div><p className="eyebrow">OWNER ONLY</p><h2>Settings</h2><p className="muted">Paste your own account keys here. They are stored privately on the server and are never shown again or sent to customers. Leave a key box empty to keep the saved key.</p></div></div>
+    <p className="muted" style={{margin:"0 0 16px"}}>Paste your own account keys here. They are stored privately on the server and are never shown again or sent to customers. Leave a key box empty to keep the saved key.</p>
     {note && <div className="notice">{note}</div>}
     <div className="connectionGrid">
       <section className="panel connectionCard">
@@ -39,6 +39,6 @@ export function Settings() {
         <div className="headerActions"><button className="secondary" disabled={busy} onClick={() => test("test-email")}>Email a test to me</button>{saved?.hasResendKey && <button className="secondary" disabled={busy} onClick={() => save(["RESEND_API_KEY"])}>Remove key</button>}</div>
       </section>
     </div>
-    <div className="panel intakeFooter"><div><h3>Save changes</h3><p>Save first, then use the test buttons. Nothing is emailed to a customer by testing.</p></div><button className="primary" disabled={busy} onClick={() => save()}>Save settings</button></div>
+    <div className="panel intakeFooter settingsSaveBar"><div><h3>Save changes</h3><p>Save first, then use the test buttons. Nothing is emailed to a customer by testing.</p></div><button className="primary" disabled={busy} onClick={() => save()}>Save settings</button></div>
   </div>;
 }

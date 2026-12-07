@@ -1,0 +1,23 @@
+/* Sign-in */
+main.authPage{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:24px;background:linear-gradient(160deg,var(--navy) 0 38%,#f5f7f6 38% 100%)}
+.authCard{width:100%;max-width:400px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:32px 28px;box-shadow:0 18px 50px rgba(12,31,45,.18);display:grid;gap:16px}
+.authBrand{display:flex;align-items:center;gap:12px}.authBrand span{display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:var(--accent);color:var(--navy);font-weight:900}
+.authBrand b{display:block;letter-spacing:.04em}.authBrand small{color:#5d7280;font-size:11px;letter-spacing:.12em}
+.authCard h1{margin:4px 0 0;font-size:24px}.authCard p{margin:0;color:#5d7280}
+.authCard form{display:grid;gap:12px}.authCard label{display:grid;gap:6px;font-weight:700;font-size:13px}
+.authCard input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font:inherit}
+.authCard input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.authCard button{width:100%;padding:13px;font-size:15px}
+.authCard .customerAuthLink{text-align:center;font-size:14px;padding-top:14px;border-top:1px solid var(--line)}
+.authCard .customerAuthLink a{color:var(--green);font-weight:700}
+
+/* Workspace polish */
+.workspace>header{align-items:flex-start}
+.workspace .panel{box-shadow:0 1px 2px rgba(12,31,45,.04)}
+.connectionCard h2{margin:0}.connectionCard>div:first-child p{margin:0 0 4px}
+.connectionState{padding:6px 10px;border-radius:999px;background:var(--soft);width:max-content}
+.connectionCard label{display:grid;gap:6px;font-weight:700;font-size:13px}
+.connectionCard input{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;font:inherit;font-weight:400}
+.connectionCard .headerActions{display:flex;gap:10px;flex-wrap:wrap}
+.settingsSaveBar{margin-top:18px}
+@media(max-width:900px){.connectionGrid{grid-template-columns:1fr}}

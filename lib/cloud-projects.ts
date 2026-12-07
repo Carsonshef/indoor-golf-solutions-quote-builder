@@ -27,7 +27,6 @@ const toRow = (project: Project) => ({
   preview_choice: project.previewChoice || "none", approval_note: project.approvalNote || null, design: stripSignedUrls(project.design),
 });
 
-export type TeamMember = { id: string; email: string | null; display_name: string | null; role: "owner" | "operator" | "customer"; active: boolean };
 export type AppSettings = { OPENAI_VISION_MODEL: string; EMAIL_FROM: string; APP_URL: string; hasOpenAIKey: boolean; hasResendKey: boolean };
 
 async function withImages(project: Project): Promise<Project> {
@@ -97,12 +96,6 @@ export async function sendCloudProposal(project: Project) {
   return withImages(fromRow(data as ProjectRow));
 }
 
-export async function loadTeam() {
-  const { data, error } = await supabase().from("profiles").select("id,email,display_name,role,active").not("email", "is", null).order("created_at");
-  if (error) throw error;
-  return data as TeamMember[];
-}
-
 export async function sendQuestionnaire(customerName: string, customerEmail: string) {
   const { data, error } = await supabase().functions.invoke("send-questionnaire", { body: { customerName, customerEmail } });
   if (error) throw await readFunctionError(error);
@@ -115,11 +108,6 @@ export async function submitQuestionnaire(inviteToken: string, project: Omit<Pro
   if (error) throw await readFunctionError(error);
   if (data?.error) throw new Error(data.error);
   return fromRow(data as ProjectRow);
-}
-
-export async function setMemberRole(id: string, role: "operator" | "customer") {
-  const { error } = await supabase().from("profiles").update({ role }).eq("id", id);
-  if (error) throw error;
 }
 
 export async function getSettings() { return callSettings({ action: "get" }) as Promise<AppSettings>; }
