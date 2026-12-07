@@ -96,7 +96,7 @@ export async function sendCloudProposal(project: Project, configuration: Configu
 }
 
 export async function loadTeam() {
-  const { data, error } = await supabase().from("profiles").select("id,email,display_name,role,active").in("role", ["owner", "operator"]).order("created_at");
+  const { data, error } = await supabase().from("profiles").select("id,email,display_name,role,active").not("email", "is", null).order("created_at");
   if (error) throw error;
   return data as TeamMember[];
 }
@@ -120,4 +120,9 @@ export async function submitQuestionnaire(inviteToken: string, project: Omit<Pro
   if (error) throw error;
   if (data?.error) throw new Error(data.error);
   return fromRow(data as ProjectRow);
+}
+
+export async function setMemberRole(id: string, role: "operator" | "customer") {
+  const { error } = await supabase().from("profiles").update({ role }).eq("id", id);
+  if (error) throw error;
 }

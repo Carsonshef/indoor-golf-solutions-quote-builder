@@ -64,6 +64,22 @@ drop policy if exists "customer reads own room images" on storage.objects;
 create policy "customer uploads own room images" on storage.objects for insert to authenticated with check (bucket_id = 'room-images' and (storage.foldername(name))[2] = auth.uid()::text);
 create policy "customer reads own room images" on storage.objects for select to authenticated using (bucket_id = 'room-images' and ((storage.foldername(name))[2] = auth.uid()::text or public.is_operator()));
 
+-- Operator self sign-up: every new (non-anonymous) account gets a powerless 'customer' profile.
+-- The owner promotes it to operator from the Team screen.
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public
+as $$ begin
+  if coalesce(new.is_anonymous, false) = false and new.email is not null then
+    insert into public.profiles (id, role, email, active) values (new.id, 'customer', lower(new.email), true) on conflict (id) do nothing;
+  end if;
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
+insert into public.profiles (id, role, email, active)
+  select id, 'customer', lower(email), true from auth.users where email is not null and coalesce(is_anonymous, false) = false
+  on conflict (id) do nothing;
+
 -- Bootstrap exactly one OWNER after they sign in once. Replace the UUID and email.
 -- That owner can then invite as many operators as needed from the Team screen.
 -- insert into public.profiles (id, role, email, display_name, active)
