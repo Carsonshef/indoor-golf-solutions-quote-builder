@@ -14,6 +14,7 @@ const Input = ({ label, name, value, onChange, type="text", required=false, help
 
 export default function CustomerIntake(){
   installStaticApiShim();
+  installStaticApiShim();
   const [form,setForm]=useState<Form>(initial),[step,setStep]=useState(1),[saving,setSaving]=useState(false),[done,setDone]=useState(false),[error,setError]=useState("");
   const [sourcePhoto,setSourcePhoto]=useState<string>(),[sourcePath,setSourcePath]=useState(""),[conceptImage,setConceptImage]=useState<string>(),[conceptPath,setConceptPath]=useState(""),[conceptComment,setConceptComment]=useState(""),[consent,setConsent]=useState(false),[generating,setGenerating]=useState(false),[customerApproved,setCustomerApproved]=useState(false);
   useEffect(()=>{try{const saved=localStorage.getItem(draftKey);if(saved)setForm({...initial,...JSON.parse(saved)});}catch{}},[]);

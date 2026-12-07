@@ -1,6 +1,6 @@
 "use client";
 
-import { createBlankCustomerProject, createRoomConcept, deleteCloudProject, recommendations, saveCloudProject, sendCloudProposal } from "./cloud-projects";
+import { createBlankCustomerProject, createRoomConcept, deleteCloudProject, recommendations, saveCloudProject, sendCloudProposal, submitQuestionnaire } from "./cloud-projects";
 import { Project } from "./types";
 
 let installed = false;
@@ -16,11 +16,19 @@ export function installStaticApiShim() {
     if (!url.startsWith("/api/")) return nativeFetch(input, init);
     try {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
-      if (url === "/api/projects" && init?.method === "POST") return json(await createBlankCustomerProject(body.customerName, body.email));
+      if (url === "/api/projects" && init?.method === "POST") {
+        const inviteToken = new URLSearchParams(window.location.search).get("invite");
+        if (inviteToken) return json({ id: "questionnaire", revision: 0 });
+        return json(await createBlankCustomerProject(body.customerName, body.email));
+      }
       if (url === "/api/recommend" && init?.method === "POST") return json({ configurations: recommendations(body.intake || {}) });
       if (url === "/api/room-concept" && init?.method === "POST") { const result = await createRoomConcept(body.image, body.comment || ""); return json({ image: result.conceptUrl, sourceUrl: result.sourceUrl, sourcePath: result.sourcePath, conceptPath: result.conceptPath }); }
       const project = url.match(/^\/api\/projects\/([^/]+)$/);
-      if (project && init?.method === "PUT") return json(await saveCloudProject(body as Project));
+      if (project && init?.method === "PUT") {
+        const inviteToken = new URLSearchParams(window.location.search).get("invite");
+        if (project[1] === "questionnaire" && inviteToken) return json(await submitQuestionnaire(inviteToken, body as Project));
+        return json(await saveCloudProject(body as Project));
+      }
       if (project && init?.method === "DELETE") { await deleteCloudProject(project[1]); return new Response(null, { status: 204 }); }
       const send = url.match(/^\/api\/projects\/([^/]+)\/send$/);
       if (send && init?.method === "POST") return json(await sendCloudProposal({ ...body.project, id: send[1] } as Project, body.configuration));

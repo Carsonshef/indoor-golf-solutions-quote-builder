@@ -25,6 +25,7 @@ const toRow = (project: Project) => ({
 });
 
 export type CloudIntegrations = { openAI: boolean; gmail: boolean; gmailUser: string | null };
+export type TeamMember = { id: string; email: string | null; display_name: string | null; role: "owner" | "operator" | "customer"; active: boolean };
 
 export async function cloudBootstrap() {
   const { data, error } = await supabase().from("projects").select("*").order("updated_at", { ascending: false });
@@ -91,5 +92,32 @@ export async function retryRoomConcept(sourcePath: string, comment: string) {
 export async function sendCloudProposal(project: Project, configuration: Configuration) {
   const { data, error } = await supabase().functions.invoke("send-proposal", { body: { projectId: project.id, configuration } });
   if (error) throw error;
+  return fromRow(data as ProjectRow);
+}
+
+export async function loadTeam() {
+  const { data, error } = await supabase().from("profiles").select("id,email,display_name,role,active").in("role", ["owner", "operator"]).order("created_at");
+  if (error) throw error;
+  return data as TeamMember[];
+}
+
+export async function inviteOperator(email: string, displayName: string) {
+  const { data, error } = await supabase().functions.invoke("invite-operator", { body: { email, displayName } });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+export async function sendQuestionnaire(customerName: string, customerEmail: string) {
+  const { data, error } = await supabase().functions.invoke("send-questionnaire", { body: { customerName, customerEmail } });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+export async function submitQuestionnaire(inviteToken: string, project: Omit<Project, "id" | "createdAt" | "updatedAt" | "revision" | "status">) {
+  const { data, error } = await supabase().functions.invoke("submit-questionnaire", { body: { inviteToken, customerName: project.customerName, email: project.email, phone: project.phone, location: project.location, timeline: project.timeline, notes: project.notes, intake: project.intake, design: project.design } });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
   return fromRow(data as ProjectRow);
 }
