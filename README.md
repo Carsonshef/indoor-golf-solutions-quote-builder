@@ -10,16 +10,18 @@ Every approved, active owner and operator sees the same projects, customer answe
 
 Browser roles have no direct `projects`, `user_mailboxes`, `app_settings`, or rate-limit-table access. Active team accounts get shared project/photo access through RLS. Public intake writes only through the service-role Edge Function.
 
-## Gmail in My email
+## Connections
 
-Every active owner or operator has **My email**. They can connect, test, replace, and disconnect their own Gmail or Google Workspace mailbox, including one that differs from their Quote Builder login. The UI links to [Google App Passwords](https://myaccount.google.com/apppasswords) and explains that Google 2-Step Verification is required.
+Every active owner or operator has a personal **Gmail** card in **Connections**. They can connect, test, replace, and disconnect their own Gmail or Google Workspace mailbox, including one that differs from their Quote Builder login. The UI links to [Google App Passwords](https://myaccount.google.com/apppasswords) and explains that Google 2-Step Verification is required.
+
+The same screen includes the shared **OpenAI** room-concept connector. Owners can connect, replace, test, or remove it; operators see only whether it is available and the configured model. No account can read the OpenAI key.
 
 The app verifies `smtp.gmail.com:465` over TLS from the hosted Edge Function before saving a connection. Each dedicated Google App Password is AES-GCM encrypted with `MAILBOX_ENCRYPTION_KEY`, an Edge Function secret. Browser responses never contain a password, and only the signed-in mailbox owner can invoke it. Proposal sends resolve the mailbox from the server-side caller, set both `From` and `Reply-To` to that address, and show it before confirmation. A project is marked **Sent** before SMTP delivery starts; if SMTP delivery is uncertain it remains Sent, preventing an automatic duplicate email.
 
 ## Roles
 
-- **Owner:** shared project access, owner-only Settings, and their own My email connection.
-- **Operator:** shared project access and their own My email connection after the owner approves their profile.
+- **Owner:** shared project access, owner-only app-wide OpenAI management in Connections, and their own Gmail connection.
+- **Operator:** shared project access, OpenAI availability, and their own Gmail connection after the owner approves their profile.
 - **Customer:** public questionnaire access only. Optional room photos are private to active teammates after submission.
 
 ## Supabase rollout (run in this order)
@@ -47,8 +49,8 @@ The app verifies `smtp.gmail.com:465` over TLS from the hosted Edge Function bef
    supabase functions delete send-questionnaire
    ```
 
-   `submit-questionnaire` intentionally allows public invocation but performs server validation, uses service-role database writes only, and has a basic 5-per-10-minute IP-hash limiter. `my-email`, `send-proposal`, `room-concept`, and `settings` validate the caller server-side. `settings` is owner-only.
-5. Sign in as each approved teammate. Under **My email**, enable Google 2-Step Verification, create a dedicated App Password at the linked Google page, connect the mailbox, and use **Send test to myself**. Do not put App Passwords in GitHub, browser storage, `.env` files committed to the repo, or Settings.
+   `submit-questionnaire` intentionally allows public invocation but performs server validation, uses service-role database writes only, and has a basic 5-per-10-minute IP-hash limiter. `my-email`, `send-proposal`, `room-concept`, and `settings` validate the caller server-side. Active owners and operators may read OpenAI availability; only owners may change or test it.
+5. Sign in as each approved teammate. Under **Connections > Gmail**, enable Google 2-Step Verification, create a dedicated App Password at the linked Google page, connect the mailbox, and use **Send test to myself**. Do not put App Passwords in GitHub, browser storage, `.env` files committed to the repo, or Settings.
 
 ## GitHub Pages rollout
 
