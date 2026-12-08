@@ -27,7 +27,8 @@ const toRow = (project: Project) => ({
   preview_choice: project.previewChoice || "none", approval_note: project.approvalNote || null, design: stripSignedUrls(project.design),
 });
 
-export type AppSettings = { OPENAI_VISION_MODEL: string; EMAIL_FROM: string; APP_URL: string; INTAKE_OPERATOR_ID: string; hasOpenAIKey: boolean; hasResendKey: boolean };
+export type AppSettings = { OPENAI_VISION_MODEL: string; hasOpenAIKey: boolean };
+export type MailboxConnection = { email: string; connected: boolean };
 
 async function withImages(project: Project): Promise<Project> {
   const design = { ...(project.design || {}) };
@@ -83,6 +84,11 @@ export async function sendCloudProposal(project: Project) {
   return withImages(fromRow(data as ProjectRow));
 }
 
+export async function getMyEmail() { return callMyEmail({ action: "get" }) as Promise<MailboxConnection>; }
+export async function saveMyEmail(email: string, appPassword: string) { return callMyEmail({ action: "save", email, appPassword }) as Promise<MailboxConnection>; }
+export async function testMyEmail() { return callMyEmail({ action: "test" }) as Promise<{ ok: boolean; message: string }>; }
+export async function disconnectMyEmail() { return callMyEmail({ action: "disconnect" }) as Promise<MailboxConnection>; }
+
 export async function submitQuestionnaire(submissionId: string, project: Omit<Project, "id" | "createdAt" | "updatedAt" | "revision" | "status">) {
   const { data, error } = await supabase().functions.invoke("submit-questionnaire", { body: { submissionId, customerName: project.customerName, email: project.email, phone: project.phone, location: project.location, timeline: project.timeline, notes: project.notes, intake: project.intake, design: stripSignedUrls(project.design) } });
   if (error) throw await readFunctionError(error);
@@ -92,9 +98,15 @@ export async function submitQuestionnaire(submissionId: string, project: Omit<Pr
 
 export async function getSettings() { return callSettings({ action: "get" }) as Promise<AppSettings>; }
 export async function saveSettings(values: Record<string, string>, clear: string[]) { return callSettings({ action: "save", values, clear }) as Promise<AppSettings>; }
-export async function testSettings(action: "test-openai" | "test-email") { return callSettings({ action }) as Promise<{ ok: boolean; message: string }>; }
+export async function testSettings(action: "test-openai") { return callSettings({ action }) as Promise<{ ok: boolean; message: string }>; }
 async function callSettings(body: Record<string, unknown>) {
   const { data, error } = await supabase().functions.invoke("settings", { body });
+  if (error) throw await readFunctionError(error);
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+async function callMyEmail(body: Record<string, unknown>) {
+  const { data, error } = await supabase().functions.invoke("my-email", { body });
   if (error) throw await readFunctionError(error);
   if (data?.error) throw new Error(data.error);
   return data;

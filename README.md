@@ -1,55 +1,68 @@
 # Indoor Golf Solutions Quote Builder
 
-GitHub Pages serves a static public questionnaire and a protected operator workspace. Supabase stores projects and private room photos; Edge Functions perform the server-side work.
+GitHub Pages serves a public customer questionnaire and a protected, shared operator workspace. Supabase stores project data and private room photos. Edge Functions validate public intake, protect Gmail credentials, and send approved proposals.
 
-No secret is stored in GitHub or sent to a browser. The site needs only the Supabase URL and publishable key. OpenAI and Resend keys are saved privately by the owner in `app_settings`, which browser roles cannot read.
+## Shared Projects dashboard
 
-## Public questionnaire
+Every approved, active owner and operator sees the same projects, customer answers, private room photos, notes, and statuses. There is no intake routing, claiming, or project assignment. Existing project records are preserved; the retired assignment column is removed during the SQL migration.
 
-`/customer/` is the public, full questionnaire. It requires no account, invitation, token, or approved email address. Old URLs with `?invite=...` deliberately open the same public form, so previously emailed links remain usable.
+`/customer/` remains public and opens the full questionnaire with no account, invitation, token, or email preapproval. A browser draft keeps one submission UUID for retries. The public Edge Function rate-limits by hashed IP and inserts at most one **Needs review** project for that UUID. It works whether or not any teammate has connected Gmail.
 
-The form keeps its browser draft until a successful submit. It creates one UUID submission ID and reuses it on retries, so a double-click or a timed-out request cannot create multiple projects. A submit calls `submit-questionnaire` once; that function validates the request and invokes the server-only `submit_public_questionnaire` database function.
+Browser roles have no direct `projects`, `user_mailboxes`, `app_settings`, or rate-limit-table access. Active team accounts get shared project/photo access through RLS. Public intake writes only through the service-role Edge Function.
 
-The owner sets an active owner/operator profile UUID in **Settings > Intake routing**. If that setting is empty, submission is permitted only where there is exactly one active owner; that owner receives the project. Browser code never supplies an operator ID. New projects are assigned to that person with status **Needs review**.
+## Gmail in My email
+
+Every active owner or operator has **My email**. They can connect, test, replace, and disconnect their own Gmail or Google Workspace mailbox, including one that differs from their Quote Builder login. The UI links to [Google App Passwords](https://myaccount.google.com/apppasswords) and explains that Google 2-Step Verification is required.
+
+The app verifies `smtp.gmail.com:465` over TLS from the hosted Edge Function before saving a connection. Each dedicated Google App Password is AES-GCM encrypted with `MAILBOX_ENCRYPTION_KEY`, an Edge Function secret. Browser responses never contain a password, and only the signed-in mailbox owner can invoke it. Proposal sends resolve the mailbox from the server-side caller, set both `From` and `Reply-To` to that address, and show it before confirmation. A project is marked **Sent** before SMTP delivery starts; if SMTP delivery is uncertain it remains Sent, preventing an automatic duplicate email.
 
 ## Roles
 
-- **Owner:** signs in, sees every project, manages Settings, and selects public-intake routing.
-- **Operator / extra owner:** signs in after the owner activates and assigns their profile. Operators see their assigned projects.
-- **Customer:** opens `/customer/`, completes the form, and may optionally create a room concept with an anonymous photo-upload session. There is no customer account UI.
+- **Owner:** shared project access, owner-only Settings, and their own My email connection.
+- **Operator:** shared project access and their own My email connection after the owner approves their profile.
+- **Customer:** public questionnaire access only. Optional room photos are private to active teammates after submission.
 
-## Deploy Supabase
+## Supabase rollout (run in this order)
 
-1. In Supabase Authentication, enable Email/password sign-in and **Anonymous sign-ins**. Add the production Pages URL and `http://localhost:3000/` to Redirect URLs.
-2. In SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql). It preserves existing customer records, removes anonymous browser write policies from `projects`, adds idempotency/rate-limit storage, and retains the old invite data for history.
-3. Ensure at least one active owner profile exists (the commented bootstrap block at the end of `schema.sql` shows the SQL). If there is more than one active owner, sign in as an owner and set **Settings > Intake routing** to an active owner or operator profile UUID before accepting public submissions.
-4. Log in with the Supabase CLI, link the project, then deploy the active functions:
+1. Confirm at least two approved active team profiles for the two-account smoke test. Email/password auth and Anonymous Sign-ins must remain enabled. Add the production Pages URL and `http://localhost:3000/` to Supabase Auth Redirect URLs.
+2. In Supabase SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql). This removes assignment filtering, enables shared team access, preserves project records, creates encrypted-mailbox storage, and keeps public intake idempotency/rate limiting.
+3. Create a 32-byte server encryption key and store it only as an Edge Function secret:
+
+   ```text
+   openssl rand -base64 32
+   supabase secrets set MAILBOX_ENCRYPTION_KEY="PASTE_THE_GENERATED_VALUE"
+   ```
+
+   Do not reuse the Supabase publishable key, service-role key, a Gmail App Password, or an OpenAI key for this value. Keep the secret stable: rotating it without re-encrypting mailbox records requires each user to reconnect Gmail.
+4. Link and deploy the functions:
 
    ```text
    supabase login
    supabase link --project-ref YOUR_PROJECT_REF
    supabase functions deploy submit-questionnaire --no-verify-jwt
    supabase functions deploy room-concept
+   supabase functions deploy my-email
    supabase functions deploy send-proposal
    supabase functions deploy settings
+   supabase functions delete send-questionnaire
    ```
 
-   `submit-questionnaire` is intentionally public (`--no-verify-jwt`): it uses only the service role internally, validates its body, hashes the request IP for a 5-per-10-minute basic rate limit, and does not expose project-table access to browsers. `room-concept`, `send-proposal`, and `settings` continue to require their existing signed-in roles.
-5. In **Settings**, enter the Resend/OpenAI values as needed and save the intake operator. Test the integrations from that screen.
+   `submit-questionnaire` intentionally allows public invocation but performs server validation, uses service-role database writes only, and has a basic 5-per-10-minute IP-hash limiter. `my-email`, `send-proposal`, `room-concept`, and `settings` validate the caller server-side. `settings` is owner-only.
+5. Sign in as each approved teammate. Under **My email**, enable Google 2-Step Verification, create a dedicated App Password at the linked Google page, connect the mailbox, and use **Send test to myself**. Do not put App Passwords in GitHub, browser storage, `.env` files committed to the repo, or Settings.
 
-## Deploy GitHub Pages
+## GitHub Pages rollout
 
 1. In GitHub, set **Settings > Pages > Source** to **GitHub Actions**.
-2. Add Actions secrets `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-3. Push `master`. The Pages workflow builds with the repository base path, so the copy action generates `https://Carsonshef.github.io/indoor-golf-solutions-quote-builder/customer/` rather than a root-relative URL.
-4. After Pages publishes, open that exact URL in an incognito window. A legacy URL with any `?invite=...` suffix must open the same form.
+2. Add Actions secrets `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` only.
+3. Push `master`. The static build supplies the repository base path; the public URL is `https://Carsonshef.github.io/indoor-golf-solutions-quote-builder/customer/`.
 
-## Production smoke test
+## Required live smoke test
 
-1. In an incognito window, open the bare `/customer/` URL. Confirm the first questionnaire step appears without sign-in or a private-link notice.
-2. Submit a complete no-photo intake. Confirm it succeeds and an assigned operator sees exactly one **Needs review** project.
-3. Temporarily block the `submit-questionnaire` request in browser DevTools, submit, then reload. Confirm the typed draft remains and retry succeeds after unblocking.
-4. In DevTools, throttle the response or submit twice with the same browser draft/submission ID. Confirm only one project exists and its assigned operator can open it.
+1. Use two browser profiles with two approved active accounts. Both must see the same existing project list, answers, notes, statuses, and private photos.
+2. Edit and save a project as account A, then refresh account B and confirm the new revision/data appears. Both accounts must be able to work on it.
+3. Submit a complete no-photo public questionnaire and confirm both accounts see one shared **Needs review** project. Retry the same saved public draft and confirm no second project exists.
+4. Connect a different Gmail/Workspace mailbox for each account. Confirm each receives its own test email, an account cannot see or use the other account's mailbox, and each proposal confirmation displays the current account's sender/reply-to address.
+5. For one approved proposal, send from account A and confirm Gmail shows A as sender/reply-to. Repeat with a different approved project from account B. Do not retry if delivery is uncertain; confirm the project is held at **Sent**.
 
 ## Local checks
 

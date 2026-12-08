@@ -29,12 +29,7 @@ Deno.serve(async request => {
       if (parts.length !== 3 || parts[0] !== "intakes") return json({ error: "Invalid photo." }, 400);
       if (parts[1] !== user.id) {
         const { data: profile } = await service.from("profiles").select("role, active").eq("id", user.id).maybeSingle();
-        let allowed = Boolean(profile?.active && profile.role === "owner");
-        if (!allowed && profile?.active && profile.role === "operator") {
-          const { data: projects } = await service.from("projects").select("id").eq("assigned_operator_id", user.id)
-            .or(`design->>roomSourcePath.eq.${sourcePath},design->>roomConceptPath.eq.${sourcePath}`).limit(1);
-          allowed = Boolean(projects?.length);
-        }
+        const allowed = Boolean(profile?.active && ["owner", "operator"].includes(profile.role));
         if (!allowed) return json({ error: "You do not have access to this photo." }, 403);
       }
       const { data, error } = await service.storage.from("room-images").download(sourcePath);

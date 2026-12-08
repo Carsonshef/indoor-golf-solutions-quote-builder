@@ -14,6 +14,13 @@ Deno.serve(async request=>{
     if(!body.intake||typeof body.intake!=="object"||Array.isArray(body.intake)||!body.design||typeof body.design!=="object"||Array.isArray(body.design))return json({error:"The questionnaire payload is invalid."},400);
     for(const key of ["roomType","handedness","purpose","installation"]){if(typeof body.intake[key]!=="string"||!body.intake[key].trim())return json({error:"Please complete the required questions before submitting."},400);}
     if(Object.keys(body.intake).length>80||Object.keys(body.design).length>20)return json({error:"The questionnaire payload is too large."},400);
+    const sourcePath=typeof body.design.roomSourcePath==="string"?body.design.roomSourcePath:"",conceptPath=typeof body.design.roomConceptPath==="string"?body.design.roomConceptPath:"";
+    if(sourcePath||conceptPath){
+      const api=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_ANON_KEY")!,{global:{headers:{Authorization:request.headers.get("Authorization")||""}}});
+      const {data:identity}=await api.auth.getUser();
+      const prefix=identity.user?`intakes/${identity.user.id}/`:"";
+      if(!prefix||!sourcePath.startsWith(prefix)||!conceptPath.startsWith(prefix))return json({error:"Room photos must belong to this browser session."},400);
+    }
     const ip=request.headers.get("x-forwarded-for")?.split(",")[0].trim()||request.headers.get("cf-connecting-ip")||"unknown";
     const service=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const {data,error}=await service.rpc("submit_public_questionnaire",{p_submission_id:submissionId,p_rate_key:await hash(ip),p_customer_name:customerName,p_email:email,p_phone:String(body.phone||"").slice(0,80),p_location:String(body.location||"").slice(0,200),p_timeline:String(body.timeline||"").slice(0,80),p_notes:String(body.notes||"").slice(0,5000),p_intake:body.intake||{},p_design:body.design||{}});

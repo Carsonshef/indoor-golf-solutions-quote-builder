@@ -21,17 +21,18 @@ returns boolean language sql stable security definer set search_path = public
 as $$ select exists (select 1 from public.profiles where id = auth.uid() and role in ('owner', 'operator') and active) $$;
 
 create table if not exists public.projects (
-  id uuid primary key default gen_random_uuid(), owner_id uuid not null references auth.users(id) on delete cascade,
-  assigned_operator_id uuid references public.profiles(id) on delete set null,
+  id uuid primary key default gen_random_uuid(), owner_id uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(), revision integer not null default 0,
   status text not null default 'Needs review' check (status in ('Draft','Needs review','Ready for customer','Sent','Accepted','Design ready')),
   customer_name text not null, email text not null, phone text not null default '', location text not null default '',
   timeline text not null default '', notes text not null default '', intake jsonb not null default '{}'::jsonb,
   selected_config_id text, preview_choice text not null default 'none', approval_note text, design jsonb not null default '{}'::jsonb
 );
-alter table public.projects add column if not exists assigned_operator_id uuid references public.profiles(id) on delete set null;
+alter table public.projects alter column owner_id drop not null;
+drop function if exists public.submit_questionnaire_invite(uuid,text,text,text,text,text,text,jsonb,jsonb);
+alter table public.projects drop column if exists assigned_operator_id;
 create index if not exists projects_updated_at_idx on public.projects (updated_at desc);
-create index if not exists projects_assigned_operator_idx on public.projects (assigned_operator_id, updated_at desc);
+drop index if exists public.projects_assigned_operator_idx;
 alter table public.projects add column if not exists public_submission_id uuid;
 create unique index if not exists projects_public_submission_id_idx on public.projects (public_submission_id) where public_submission_id is not null;
 
@@ -41,35 +42,6 @@ create table if not exists public.questionnaire_invites (
   created_at timestamptz not null default now(), expires_at timestamptz not null default now() + interval '30 days', completed_at timestamptz
 );
 create index if not exists questionnaire_invites_operator_idx on public.questionnaire_invites (operator_id, created_at desc);
-
--- The customer function locks one invite, creates one assigned project, then marks
--- the invite complete in the same transaction. A failed insert rolls all of it back,
--- so the customer can safely retry; concurrent requests can create at most one project.
-create or replace function public.submit_questionnaire_invite(
-  p_token uuid, p_customer_name text, p_email text, p_phone text, p_location text,
-  p_timeline text, p_notes text, p_intake jsonb, p_design jsonb
-) returns public.projects
-language plpgsql security definer set search_path = public
-as $$
-declare
-  v_invite public.questionnaire_invites%rowtype;
-  v_project public.projects%rowtype;
-  v_email text := lower(trim(p_email));
-begin
-  select * into v_invite from public.questionnaire_invites where token = p_token for update;
-  if not found then raise exception 'This questionnaire link is invalid.'; end if;
-  if v_invite.completed_at is not null then raise exception 'This questionnaire link was already used. Please request a new private link.'; end if;
-  if v_invite.expires_at <= now() then raise exception 'This questionnaire link has expired. Please request a new private link.'; end if;
-  if lower(v_invite.customer_email) <> v_email then raise exception 'Please use the email address that received this questionnaire.'; end if;
-  if not exists (select 1 from public.profiles where id = v_invite.operator_id and active and role in ('owner','operator')) then raise exception 'This questionnaire link is no longer assigned to an active representative. Please request a new private link.'; end if;
-  insert into public.projects (owner_id,assigned_operator_id,customer_name,email,phone,location,timeline,notes,intake,design,status)
-  values (v_invite.operator_id,v_invite.operator_id,trim(p_customer_name),v_email,coalesce(p_phone,''),coalesce(p_location,''),coalesce(p_timeline,''),coalesce(p_notes,''),coalesce(p_intake,'{}'::jsonb),coalesce(p_design,'{}'::jsonb),'Needs review')
-  returning * into v_project;
-  update public.questionnaire_invites set completed_at = now() where id = v_invite.id;
-  return v_project;
-end;
-$$;
-revoke all on function public.submit_questionnaire_invite(uuid,text,text,text,text,text,text,jsonb,jsonb) from public;
 
 -- Public form writes only through the Edge Function's service role. A browser-supplied
 -- submission id makes retries idempotent; the rate key is a one-way hash of the request IP.
@@ -87,8 +59,6 @@ language plpgsql security definer set search_path = public
 as $$
 declare
   v_project public.projects%rowtype;
-  v_operator_id uuid;
-  v_owner_count integer;
   v_window timestamptz;
   v_attempts integer;
 begin
@@ -102,18 +72,9 @@ begin
   returning window_started,attempts into v_window,v_attempts;
   if v_attempts > 5 then raise exception 'Too many submissions from this connection. Please wait a few minutes and try again.'; end if;
 
-  select nullif(value,'')::uuid into v_operator_id from public.app_settings where key = 'INTAKE_OPERATOR_ID';
-  if v_operator_id is not null and not exists (select 1 from public.profiles where id=v_operator_id and active and role in ('owner','operator')) then
-    raise exception 'The configured intake operator is not active. Ask the owner to update Settings.';
-  end if;
-  if v_operator_id is null then
-    select count(*),(array_agg(id))[1] into v_owner_count,v_operator_id from public.profiles where active and role='owner';
-    if v_owner_count <> 1 then raise exception 'No intake operator is configured. Ask the owner to select one in Settings.'; end if;
-  end if;
-
   begin
-    insert into public.projects (owner_id,assigned_operator_id,public_submission_id,customer_name,email,phone,location,timeline,notes,intake,design,status)
-    values (v_operator_id,v_operator_id,p_submission_id,trim(p_customer_name),lower(trim(p_email)),coalesce(p_phone,''),coalesce(p_location,''),coalesce(p_timeline,''),coalesce(p_notes,''),coalesce(p_intake,'{}'::jsonb),coalesce(p_design,'{}'::jsonb),'Needs review')
+    insert into public.projects (public_submission_id,customer_name,email,phone,location,timeline,notes,intake,design,status)
+    values (p_submission_id,trim(p_customer_name),lower(trim(p_email)),coalesce(p_phone,''),coalesce(p_location,''),coalesce(p_timeline,''),coalesce(p_notes,''),coalesce(p_intake,'{}'::jsonb),coalesce(p_design,'{}'::jsonb),'Needs review')
     returning * into v_project;
   exception when unique_violation then
     select * into v_project from public.projects where public_submission_id = p_submission_id;
@@ -136,11 +97,14 @@ drop policy if exists "operator reads projects" on public.projects;
 drop policy if exists "operator updates projects" on public.projects;
 drop policy if exists "operator deletes projects" on public.projects;
 drop policy if exists "team reads assigned projects" on public.projects;
-create policy "team reads assigned projects" on public.projects for select using (public.is_owner() or assigned_operator_id = auth.uid());
+drop policy if exists "team reads shared projects" on public.projects;
+create policy "team reads shared projects" on public.projects for select using (public.is_operator());
 drop policy if exists "team updates assigned projects" on public.projects;
-create policy "team updates assigned projects" on public.projects for update using (public.is_owner() or assigned_operator_id = auth.uid()) with check (public.is_owner() or assigned_operator_id = auth.uid());
+drop policy if exists "team updates shared projects" on public.projects;
+create policy "team updates shared projects" on public.projects for update using (public.is_operator()) with check (public.is_operator());
 drop policy if exists "team deletes assigned projects" on public.projects;
-create policy "team deletes assigned projects" on public.projects for delete using (public.is_owner() or assigned_operator_id = auth.uid());
+drop policy if exists "team deletes shared projects" on public.projects;
+create policy "team deletes shared projects" on public.projects for delete using (public.is_operator());
 drop policy if exists "customer creates own project" on public.projects;
 drop policy if exists "customer updates own project" on public.projects;
 drop policy if exists "team reads own questionnaires" on public.questionnaire_invites;
@@ -153,10 +117,23 @@ drop policy if exists "customer reads own room images" on storage.objects;
 create policy "customer reads own room images" on storage.objects for select to authenticated using (
   bucket_id = 'room-images' and (
     (storage.foldername(name))[2] = auth.uid()::text
-    or public.is_owner()
-    or exists (select 1 from public.projects p where p.assigned_operator_id = auth.uid() and (p.design->>'roomSourcePath' = name or p.design->>'roomConceptPath' = name))
+    or public.is_operator()
   )
 );
+
+-- One Gmail / Google Workspace mailbox per approved team member. Password material is
+-- AES-GCM encrypted in an Edge Function before it reaches this table; no browser role
+-- has any table policy, including its owner.
+create table if not exists public.user_mailboxes (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  email text not null,
+  encrypted_password text not null,
+  iv text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.user_mailboxes enable row level security;
+revoke all on public.user_mailboxes from anon, authenticated;
 
 -- Private key storage for the Settings screen. No policies exist, so browsers can never read it;
 -- only Edge Functions (service role) can.
