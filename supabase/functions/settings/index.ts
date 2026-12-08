@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const SECRETS = ["OPENAI_API_KEY", "RESEND_API_KEY"];
-const PLAIN = ["OPENAI_VISION_MODEL", "EMAIL_FROM", "APP_URL"];
+const PLAIN = ["OPENAI_VISION_MODEL", "EMAIL_FROM", "APP_URL", "INTAKE_OPERATOR_ID"];
 const KEYS = [...SECRETS, ...PLAIN];
 
 Deno.serve(async request => {
@@ -26,6 +26,12 @@ Deno.serve(async request => {
     if (body.action === "save") {
       const values = (body.values || {}) as Record<string, unknown>;
       const clear = new Set<string>(Array.isArray(body.clear) ? body.clear : []);
+      const intakeOperatorId = typeof values.INTAKE_OPERATOR_ID === "string" ? values.INTAKE_OPERATOR_ID.trim() : "";
+      if (intakeOperatorId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(intakeOperatorId)) return json({ error: "The intake operator must be a profile UUID." }, 400);
+      if (intakeOperatorId) {
+        const { data: intakeOperator } = await service.from("profiles").select("role,active").eq("id", intakeOperatorId).maybeSingle();
+        if (!intakeOperator?.active || !["owner", "operator"].includes(intakeOperator.role)) return json({ error: "Choose an active owner or operator for public intake routing." }, 400);
+      }
       for (const key of KEYS) {
         const value = typeof values[key] === "string" ? (values[key] as string).trim() : "";
         // A blank secret means "keep the saved one"; a blank plain field means "remove it".
@@ -50,6 +56,6 @@ Deno.serve(async request => {
       const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${get("RESEND_API_KEY")}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: get("EMAIL_FROM"), to: [to], subject: "Indoor Golf Solutions test email", html: "<p>Your email settings work.</p>" }) });
       return r.ok ? json({ ok: true, message: `Test email sent to ${to}.` }) : json({ error: "Resend rejected the email. Check the key and that the sender domain is verified." }, 400);
     }
-    return json({ OPENAI_VISION_MODEL: get("OPENAI_VISION_MODEL"), EMAIL_FROM: get("EMAIL_FROM"), APP_URL: get("APP_URL"), hasOpenAIKey: Boolean(get("OPENAI_API_KEY")), hasResendKey: Boolean(get("RESEND_API_KEY")) });
+    return json({ OPENAI_VISION_MODEL: get("OPENAI_VISION_MODEL"), EMAIL_FROM: get("EMAIL_FROM"), APP_URL: get("APP_URL"), INTAKE_OPERATOR_ID: get("INTAKE_OPERATOR_ID"), hasOpenAIKey: Boolean(get("OPENAI_API_KEY")), hasResendKey: Boolean(get("RESEND_API_KEY")) });
   } catch (error) { return json({ error: error instanceof Error ? error.message : "Could not update settings." }, 500); }
 });

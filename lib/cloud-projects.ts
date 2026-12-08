@@ -27,7 +27,7 @@ const toRow = (project: Project) => ({
   preview_choice: project.previewChoice || "none", approval_note: project.approvalNote || null, design: stripSignedUrls(project.design),
 });
 
-export type AppSettings = { OPENAI_VISION_MODEL: string; EMAIL_FROM: string; APP_URL: string; hasOpenAIKey: boolean; hasResendKey: boolean };
+export type AppSettings = { OPENAI_VISION_MODEL: string; EMAIL_FROM: string; APP_URL: string; INTAKE_OPERATOR_ID: string; hasOpenAIKey: boolean; hasResendKey: boolean };
 
 async function withImages(project: Project): Promise<Project> {
   const design = { ...(project.design || {}) };
@@ -57,19 +57,6 @@ export async function deleteCloudProject(id: string) {
   if (error) throw error;
 }
 
-export async function createCustomerProject(project: Omit<Project, "id" | "createdAt" | "updatedAt" | "revision" | "status">) {
-  const session = await ensureAnonymousSession();
-  const { data, error } = await supabase().from("projects").insert({
-    ...toRow({ ...project, id: "", createdAt: "", updatedAt: "", revision: 0, status: "Needs review" }), owner_id: session.user.id,
-  }).select().single();
-  if (error) throw error;
-  return fromRow(data as ProjectRow);
-}
-
-export async function createBlankCustomerProject(customerName: string, email: string) {
-  return createCustomerProject({ customerName: customerName || "New customer", email, phone: "", location: "", timeline: "", notes: "", intake: {}, design: {}, previewChoice: "none" });
-}
-
 export function recommendations(intake: Project["intake"]): Configuration[] {
   return recommend(intake, gregCatalog);
 }
@@ -96,15 +83,8 @@ export async function sendCloudProposal(project: Project) {
   return withImages(fromRow(data as ProjectRow));
 }
 
-export async function sendQuestionnaire(customerName: string, customerEmail: string) {
-  const { data, error } = await supabase().functions.invoke("send-questionnaire", { body: { customerName, customerEmail } });
-  if (error) throw await readFunctionError(error);
-  if (data?.error) throw new Error(data.error);
-  return data;
-}
-
-export async function submitQuestionnaire(inviteToken: string, project: Omit<Project, "id" | "createdAt" | "updatedAt" | "revision" | "status">) {
-  const { data, error } = await supabase().functions.invoke("submit-questionnaire", { body: { inviteToken, customerName: project.customerName, email: project.email, phone: project.phone, location: project.location, timeline: project.timeline, notes: project.notes, intake: project.intake, design: stripSignedUrls(project.design) } });
+export async function submitQuestionnaire(submissionId: string, project: Omit<Project, "id" | "createdAt" | "updatedAt" | "revision" | "status">) {
+  const { data, error } = await supabase().functions.invoke("submit-questionnaire", { body: { submissionId, customerName: project.customerName, email: project.email, phone: project.phone, location: project.location, timeline: project.timeline, notes: project.notes, intake: project.intake, design: stripSignedUrls(project.design) } });
   if (error) throw await readFunctionError(error);
   if (data?.error) throw new Error(data.error);
   return fromRow(data as ProjectRow);

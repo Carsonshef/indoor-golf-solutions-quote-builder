@@ -32,6 +32,8 @@ create table if not exists public.projects (
 alter table public.projects add column if not exists assigned_operator_id uuid references public.profiles(id) on delete set null;
 create index if not exists projects_updated_at_idx on public.projects (updated_at desc);
 create index if not exists projects_assigned_operator_idx on public.projects (assigned_operator_id, updated_at desc);
+alter table public.projects add column if not exists public_submission_id uuid;
+create unique index if not exists projects_public_submission_id_idx on public.projects (public_submission_id) where public_submission_id is not null;
 
 create table if not exists public.questionnaire_invites (
   id uuid primary key default gen_random_uuid(), token uuid not null unique default gen_random_uuid(),
@@ -69,6 +71,59 @@ end;
 $$;
 revoke all on function public.submit_questionnaire_invite(uuid,text,text,text,text,text,text,jsonb,jsonb) from public;
 
+-- Public form writes only through the Edge Function's service role. A browser-supplied
+-- submission id makes retries idempotent; the rate key is a one-way hash of the request IP.
+create table if not exists public.questionnaire_rate_limits (
+  rate_key text primary key, window_started timestamptz not null default now(), attempts integer not null default 0
+);
+alter table public.questionnaire_rate_limits enable row level security;
+revoke all on public.questionnaire_rate_limits from anon, authenticated;
+
+create or replace function public.submit_public_questionnaire(
+  p_submission_id uuid, p_rate_key text, p_customer_name text, p_email text, p_phone text, p_location text,
+  p_timeline text, p_notes text, p_intake jsonb, p_design jsonb
+) returns public.projects
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_project public.projects%rowtype;
+  v_operator_id uuid;
+  v_owner_count integer;
+  v_window timestamptz;
+  v_attempts integer;
+begin
+  select * into v_project from public.projects where public_submission_id = p_submission_id;
+  if found then return v_project; end if;
+
+  insert into public.questionnaire_rate_limits(rate_key,window_started,attempts) values (p_rate_key,now(),1)
+  on conflict (rate_key) do update set
+    window_started = case when public.questionnaire_rate_limits.window_started < now() - interval '10 minutes' then now() else public.questionnaire_rate_limits.window_started end,
+    attempts = case when public.questionnaire_rate_limits.window_started < now() - interval '10 minutes' then 1 else public.questionnaire_rate_limits.attempts + 1 end
+  returning window_started,attempts into v_window,v_attempts;
+  if v_attempts > 5 then raise exception 'Too many submissions from this connection. Please wait a few minutes and try again.'; end if;
+
+  select nullif(value,'')::uuid into v_operator_id from public.app_settings where key = 'INTAKE_OPERATOR_ID';
+  if v_operator_id is not null and not exists (select 1 from public.profiles where id=v_operator_id and active and role in ('owner','operator')) then
+    raise exception 'The configured intake operator is not active. Ask the owner to update Settings.';
+  end if;
+  if v_operator_id is null then
+    select count(*),(array_agg(id))[1] into v_owner_count,v_operator_id from public.profiles where active and role='owner';
+    if v_owner_count <> 1 then raise exception 'No intake operator is configured. Ask the owner to select one in Settings.'; end if;
+  end if;
+
+  begin
+    insert into public.projects (owner_id,assigned_operator_id,public_submission_id,customer_name,email,phone,location,timeline,notes,intake,design,status)
+    values (v_operator_id,v_operator_id,p_submission_id,trim(p_customer_name),lower(trim(p_email)),coalesce(p_phone,''),coalesce(p_location,''),coalesce(p_timeline,''),coalesce(p_notes,''),coalesce(p_intake,'{}'::jsonb),coalesce(p_design,'{}'::jsonb),'Needs review')
+    returning * into v_project;
+  exception when unique_violation then
+    select * into v_project from public.projects where public_submission_id = p_submission_id;
+  end;
+  return v_project;
+end;
+$$;
+revoke all on function public.submit_public_questionnaire(uuid,text,text,text,text,text,text,text,jsonb,jsonb) from public;
+grant execute on function public.submit_public_questionnaire(uuid,text,text,text,text,text,text,text,jsonb,jsonb) to service_role;
+
 alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
 alter table public.questionnaire_invites enable row level security;
@@ -88,8 +143,6 @@ drop policy if exists "team deletes assigned projects" on public.projects;
 create policy "team deletes assigned projects" on public.projects for delete using (public.is_owner() or assigned_operator_id = auth.uid());
 drop policy if exists "customer creates own project" on public.projects;
 drop policy if exists "customer updates own project" on public.projects;
-create policy "customer creates own project" on public.projects for insert with check (owner_id = auth.uid());
-create policy "customer updates own project" on public.projects for update using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 drop policy if exists "team reads own questionnaires" on public.questionnaire_invites;
 create policy "team reads own questionnaires" on public.questionnaire_invites for select using (public.is_owner() or operator_id = auth.uid());
 

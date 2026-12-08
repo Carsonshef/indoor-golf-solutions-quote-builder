@@ -7,20 +7,21 @@ const defaultAppUrl = () => (typeof window === "undefined" ? "" : window.locatio
 
 export function Settings() {
   const [saved, setSaved] = useState<AppSettings>();
-  const [openaiKey, setOpenaiKey] = useState(""), [model, setModel] = useState(""), [resendKey, setResendKey] = useState(""), [from, setFrom] = useState(""), [appUrl, setAppUrl] = useState("");
+  const [openaiKey, setOpenaiKey] = useState(""), [model, setModel] = useState(""), [resendKey, setResendKey] = useState(""), [from, setFrom] = useState(""), [appUrl, setAppUrl] = useState(""), [intakeOperatorId,setIntakeOperatorId]=useState("");
   const [note, setNote] = useState(""), [busy, setBusy] = useState(false);
 
-  function show(s: AppSettings) { setSaved(s); setModel(s.OPENAI_VISION_MODEL); setFrom(s.EMAIL_FROM); setAppUrl(s.APP_URL || defaultAppUrl()); setOpenaiKey(""); setResendKey(""); }
+  function show(s: AppSettings) { setSaved(s); setModel(s.OPENAI_VISION_MODEL); setFrom(s.EMAIL_FROM); setAppUrl(s.APP_URL || defaultAppUrl()); setIntakeOperatorId(s.INTAKE_OPERATOR_ID||""); setOpenaiKey(""); setResendKey(""); }
   useEffect(() => { getSettings().then(show).catch(e => setNote(e instanceof Error ? e.message : "Could not load settings. Is the settings function deployed?")); }, []);
 
   async function run(job: () => Promise<string>) { setBusy(true); setNote(""); try { setNote(await job()); } catch (e) { setNote(e instanceof Error ? e.message : "Something went wrong."); } finally { setBusy(false); } }
-  const save = (clear: string[] = []) => run(async () => { show(await saveSettings({ OPENAI_API_KEY: openaiKey, OPENAI_VISION_MODEL: model, RESEND_API_KEY: resendKey, EMAIL_FROM: from, APP_URL: appUrl }, clear)); return clear.length ? "Key removed." : "Saved."; });
+  const save = (clear: string[] = []) => run(async () => { show(await saveSettings({ OPENAI_API_KEY: openaiKey, OPENAI_VISION_MODEL: model, RESEND_API_KEY: resendKey, EMAIL_FROM: from, APP_URL: appUrl, INTAKE_OPERATOR_ID:intakeOperatorId }, clear)); return clear.length ? "Key removed." : "Saved."; });
   const test = (action: "test-openai" | "test-email") => run(async () => (await testSettings(action)).message);
 
   return <div>
     <p className="muted" style={{margin:"0 0 16px"}}>Paste your own account keys here. They are stored privately on the server and are never shown again or sent to customers. Leave a key box empty to keep the saved key.</p>
     {note && <div className="notice">{note}</div>}
     <div className="connectionGrid">
+      <section className="panel connectionCard"><div><p className="eyebrow">PUBLIC QUESTIONNAIRE</p><h2>Intake routing</h2></div><p className="muted">Paste the active operator or owner profile UUID who should receive public questionnaire projects. Leave this blank only when there is exactly one active owner.</p><label>Intake operator profile UUID<input value={intakeOperatorId} onChange={e=>setIntakeOperatorId(e.target.value)} placeholder="UUID from Supabase Authentication / profiles"/></label></section>
       <section className="panel connectionCard">
         <div><p className="eyebrow">ROOM CONCEPT IMAGES · OPTIONAL</p><h2>OpenAI</h2></div>
         <div className={`connectionState ${saved?.hasOpenAIKey ? "ok" : ""}`}><i />{saved?.hasOpenAIKey ? "Key saved" : "No key saved"}</div>
