@@ -22,6 +22,7 @@ main.authPage{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr);
 .settingsSaveBar{margin-top:18px}
 @media(max-width:900px){.connectionGrid{grid-template-columns:1fr}}
 .authCard .linkButton{background:none;border:0;color:var(--green);font-weight:700;padding:4px;cursor:pointer;text-decoration:underline}
+.authCard .formNotice{color:var(--green);font-weight:700}.authCard .attemptedEmail,.signedInAs{color:#405966;font-size:13px}.signedInAs{align-self:center}.headerActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 
 /* Shared dashboard and connector layout */
 .connectionsPage{display:grid;gap:20px}.pageIntro{max-width:680px}.pageIntro h2{margin:2px 0 8px}.connectionGrid{align-items:start}.connectionCard{display:grid;gap:14px}.connectionCard .connectionDetail{margin:0;padding:10px 12px;background:var(--soft);border-radius:8px;font-weight:700}.settingsEmpty{max-width:720px;display:grid;gap:8px}.settingsEmpty h2{margin:0}.settingsEmpty p{margin:0}

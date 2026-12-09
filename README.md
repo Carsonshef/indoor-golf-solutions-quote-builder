@@ -26,7 +26,7 @@ The app verifies `smtp.gmail.com:465` over TLS from the hosted Edge Function bef
 
 ## Supabase rollout (run in this order)
 
-1. Confirm at least two approved active team profiles for the two-account smoke test. Email/password auth and Anonymous Sign-ins must remain enabled. Add the production Pages URL and `http://localhost:3000/` to Supabase Auth Redirect URLs.
+1. Confirm at least two approved active team profiles for the two-account smoke test. Email/password auth and Anonymous Sign-ins must remain enabled. Add the production Pages URL `https://carsonshef.github.io/indoor-golf-solutions-quote-builder/` and `http://localhost:3000/` to Supabase Auth Redirect URLs. In Supabase Auth email templates, keep the confirmation/recovery link pointed at `{{ .ConfirmationURL }}`. The app recognizes both `type=recovery` and `type=invite` links and presents a password-selection screen after Supabase verifies the link.
 2. In Supabase SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql). This removes assignment filtering, enables shared team access, preserves project records, creates encrypted-mailbox storage, and keeps public intake idempotency/rate limiting.
 3. Create a 32-byte server encryption key and store it only as an Edge Function secret:
 
@@ -51,6 +51,10 @@ The app verifies `smtp.gmail.com:465` over TLS from the hosted Edge Function bef
 
    `submit-questionnaire` intentionally allows public invocation but performs server validation, uses service-role database writes only, and has a basic 5-per-10-minute IP-hash limiter. `my-email`, `send-proposal`, `room-concept`, and `settings` validate the caller server-side. Active owners and operators may read OpenAI availability; only owners may change or test it.
 5. Sign in as each approved teammate. Under **Connections > Gmail**, enable Google 2-Step Verification, create a dedicated App Password at the linked Google page, connect the mailbox, and use **Send test to myself**. Do not put App Passwords in GitHub, browser storage, `.env` files committed to the repo, or Settings.
+
+### Account recovery and invitations
+
+The sign-in screen's **Forgot password?** link sends Supabase's password-recovery email to the address entered in the live form. An administrator can also use **Authentication > Users > Invite user** in Supabase. In either case, the recipient follows the verified email link and chooses a password in the app; the existing profile's approval and role are not changed. A teammate can use **Sign out** before testing a fresh password login—an existing browser session is displayed with its signed-in email and is not evidence that a new password worked.
 
 ## GitHub Pages rollout
 

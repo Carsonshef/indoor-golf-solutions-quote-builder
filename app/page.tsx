@@ -5,7 +5,7 @@ import "./navigation.css";
 import "./projects.css";
 import "./connections.css";
 import "./polish.css";
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Settings } from "./settings";
 import { Connections } from "./connections";
 import { Configuration, Product, Project } from "../lib/types";
@@ -20,8 +20,10 @@ import {
 } from "../lib/cloud-projects";
 import { supabase, supabaseConfigured } from "../lib/supabase";
 import { installStaticApiShim } from "../lib/static-api-shim";
+import { credentialsFromForm, isPasswordSetupLink, recoveryRedirectUrl } from "../lib/auth";
 
 type Boot = { catalog: Product[]; catalogMode: string; projects: Project[] };
+type AuthMode = "sign-in" | "sign-up" | "request-reset" | "choose-password";
 const money = (c: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -181,11 +183,13 @@ export default function Home() {
   const [message, setMessage] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All");
-  const [operatorEmail, setOperatorEmail] = useState("");
-  const [operatorPassword, setOperatorPassword] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>("sign-in");
   const [operatorReady, setOperatorReady] = useState(false);
   const [accessError, setAccessError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+  const [attemptedEmail, setAttemptedEmail] = useState("");
+  const [signedInEmail, setSignedInEmail] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
   const [role, setRole] = useState<"owner" | "operator">("operator");
   const [mailboxEmail, setMailboxEmail] = useState("");
   const visible = useMemo(
@@ -203,84 +207,122 @@ export default function Home() {
     () => configs.find((c) => c.id === project?.selectedConfigId) || configs[0],
     [configs, project],
   );
+  const openWorkspace = useCallback(async () => {
+    const client = supabase();
+    const { data: { session } } = await client.auth.getSession();
+    if (!session) return;
+    const email = session.user.email || "this account";
+    setSignedInEmail(email);
+    const { data: profile, error } = await client
+      .from("profiles")
+      .select("role,active")
+      .eq("id", session.user.id)
+      .maybeSingle();
+    if (error) throw new Error("We could not verify this account's workspace access. Please try again.");
+    if (!profile?.active || !["owner", "operator"].includes(profile.role)) {
+      setAccessError(`Signed in as ${email}, but this account has not been approved for the operator workspace.`);
+      return;
+    }
+    setRole(profile.role as "owner" | "operator");
+    const data = await cloudBootstrap();
+    setBoot(data);
+    setOperatorReady(true);
+    // Gmail is optional. A failure here must not lock an approved teammate out.
+    try {
+      const mailbox = await getMyEmail();
+      setMailboxEmail(mailbox.email);
+    } catch {
+      setMailboxEmail("");
+      setMessage("Your Gmail connection could not be checked. The workspace is still available; open Connections to try again.");
+    }
+  }, []);
   useEffect(() => {
     if (!supabaseConfigured) return;
-    async function open() {
-      try {
-        const client = supabase();
-        const {
-          data: { session },
-        } = await client.auth.getSession();
-        if (!session) return;
-        const { data: profile, error } = await client
-          .from("profiles")
-          .select("role,active")
-          .eq("id", session.user.id)
-          .maybeSingle();
-        if (
-          error ||
-          !profile?.active ||
-          !["owner", "operator"].includes(profile.role)
-        ) {
-          setAccessError(
-            "Your account is created. The owner now needs to give it access, then you can sign in.",
-          );
-          return;
-        }
-        setRole(profile.role as "owner" | "operator");
-        const [data, mailbox] = await Promise.all([
-          cloudBootstrap(),
-          getMyEmail(),
-        ]);
-        setBoot(data);
-        setMailboxEmail(mailbox.email);
-        setOperatorReady(true);
-      } catch (e) {
-        setAccessError(
-          e instanceof Error
-            ? e.message
-            : "Unable to open the operator workspace.",
-        );
-      }
+    if (isPasswordSetupLink(window.location)) {
+      // Constructing the client processes Supabase's verified URL fragment before
+      // the user submits their newly chosen password.
+      void supabase().auth.getSession().catch(() => undefined);
+      setAuthMode("choose-password");
+      return;
     }
-    open();
-  }, []);
-  async function signIn() {
+    void openWorkspace().catch((e) => setAccessError(e instanceof Error ? e.message : "Unable to open the operator workspace."));
+  }, [openWorkspace]);
+  async function signIn(credentials: { email: string; password: string }) {
+    const { email, password } = credentials;
+    setAttemptedEmail(email);
     setAccessError("");
+    setAuthNotice("");
+    if (!email || !password) {
+      setAccessError("Enter both email and password.");
+      return;
+    }
+    setAuthBusy(true);
     try {
-      const email = operatorEmail.trim();
-      if (creating) {
-        if (operatorPassword.length < 8) {
+      if (authMode === "sign-up") {
+        if (password.length < 8) {
           setAccessError("Use a password of at least 8 characters.");
           return;
         }
-        const { error } = await supabase().auth.signUp({
-          email,
-          password: operatorPassword,
-        });
-        if (error) {
-          setAccessError(`Could not create the account: ${error.message}`);
-          return;
-        }
-        window.location.reload();
+        const { data, error } = await supabase().auth.signUp({ email, password });
+        if (error) throw error;
+        if (data.session) await openWorkspace();
+        else setAuthNotice(`Check ${email} for the verification link, then return here to sign in.`);
         return;
       }
-      const { error } = await supabase().auth.signInWithPassword({
-        email,
-        password: operatorPassword,
-      });
+      const { error } = await supabase().auth.signInWithPassword({ email, password });
       if (error) {
-        setAccessError(
-          /invalid login/i.test(error.message)
-            ? "Wrong email or password."
-            : `Sign-in failed: ${error.message}`,
-        );
+        setAccessError(/invalid login/i.test(error.message)
+          ? `Unable to sign in as ${email}. Check the email and password, or use Forgot password.`
+          : `Unable to sign in as ${email}: ${error.message}`);
         return;
       }
-      window.location.reload();
+      await openWorkspace();
     } catch (e) {
-      setAccessError(e instanceof Error ? e.message : "Could not sign in.");
+      setAccessError(`Unable to sign in as ${email}: ${e instanceof Error ? e.message : "please try again."}`);
+    } finally {
+      setAuthBusy(false);
     }
+  }
+  async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { email } = credentialsFromForm(new FormData(event.currentTarget));
+    setAttemptedEmail(email);
+    setAccessError("");
+    setAuthNotice("");
+    if (!email) { setAccessError("Enter the email address for the account you want to recover."); return; }
+    setAuthBusy(true);
+    try {
+      const { error } = await supabase().auth.resetPasswordForEmail(email, { redirectTo: recoveryRedirectUrl(window.location) });
+      if (error) throw error;
+      setAuthNotice(`If ${email} has an account, a password-recovery link has been sent there.`);
+    } catch (e) {
+      setAccessError(`Could not send a recovery link to ${email}: ${e instanceof Error ? e.message : "please try again."}`);
+    } finally { setAuthBusy(false); }
+  }
+  async function choosePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const password = String(new FormData(event.currentTarget).get("password") || "");
+    setAccessError("");
+    if (password.length < 8) { setAccessError("Use a password of at least 8 characters."); return; }
+    setAuthBusy(true);
+    try {
+      const { data: { session } } = await supabase().auth.getSession();
+      if (!session) throw new Error("This password link is missing or has expired. Request a new recovery link and open it in this browser.");
+      const { error } = await supabase().auth.updateUser({ password });
+      if (error) throw error;
+      if (isPasswordSetupLink(window.location)) window.history.replaceState({}, document.title, recoveryRedirectUrl(window.location));
+      setAuthNotice("Password saved. Opening your workspace…");
+      await openWorkspace();
+    } catch (e) {
+      setAccessError(e instanceof Error ? e.message : "Could not save the new password. Open the newest link and try again.");
+    } finally { setAuthBusy(false); }
+  }
+  async function signOut() {
+    setAuthBusy(true);
+    const { error } = await supabase().auth.signOut();
+    setAuthBusy(false);
+    if (error) { setAccessError(error.message); return; }
+    setBoot(undefined); setProject(undefined); setMailboxEmail(""); setSignedInEmail(""); setAttemptedEmail(""); setOperatorReady(false); setAccessError(""); setAuthNotice("Signed out. Sign in with an email and password to test a fresh session."); setAuthMode("sign-in");
   }
   if (!supabaseConfigured)
     return (
@@ -306,58 +348,44 @@ export default function Home() {
             </div>
           </div>
           <div>
-            <h1>{creating ? "Create your account" : "Sign in"}</h1>
+            <h1>{authMode === "sign-up" ? "Create your account" : authMode === "request-reset" ? "Reset your password" : authMode === "choose-password" ? "Choose your password" : "Sign in"}</h1>
             <p>
-              {creating
+              {authMode === "sign-up"
                 ? "Choose a password. The owner then gives you access."
-                : "Operator workspace"}
+                : authMode === "request-reset"
+                  ? "We will email a verified link so you can choose a new password."
+                  : authMode === "choose-password"
+                    ? "This verified link lets you set a password for your account."
+                    : "Operator workspace"}
             </p>
           </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              signIn();
-            }}
-          >
-            <label>
-              Email
-              <input
-                type="email"
-                autoComplete="username"
-                value={operatorEmail}
-                onChange={(e) => setOperatorEmail(e.target.value)}
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete={creating ? "new-password" : "current-password"}
-                value={operatorPassword}
-                onChange={(e) => setOperatorPassword(e.target.value)}
-              />
-            </label>
-            {accessError && <p className="formError">{accessError}</p>}
-            <button
-              className="primary"
-              type="submit"
-              disabled={!operatorEmail || !operatorPassword}
-            >
-              {creating ? "Create account" : "Sign in"}
-            </button>
-            <button
-              type="button"
-              className="linkButton"
-              onClick={() => {
-                setCreating(!creating);
-                setAccessError("");
-              }}
-            >
-              {creating
-                ? "I already have an account"
-                : "New here? Create an account"}
-            </button>
-          </form>
+          {signedInEmail && <p className="signedInAs">Signed in as <b>{signedInEmail}</b></p>}
+          {authMode === "request-reset" ? (
+            <form onSubmit={requestPasswordReset}>
+              <label>Email<input name="email" type="email" autoComplete="username" required /></label>
+              <button className="primary" type="submit" disabled={authBusy}>Send recovery link</button>
+              <button type="button" className="linkButton" onClick={() => { setAuthMode("sign-in"); setAccessError(""); setAuthNotice(""); }}>Back to sign in</button>
+            </form>
+          ) : authMode === "choose-password" ? (
+            <form onSubmit={choosePassword}>
+              <label>New password<input name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
+              <button className="primary" type="submit" disabled={authBusy}>Save password</button>
+            </form>
+          ) : (
+            <form onSubmit={(event) => { event.preventDefault(); void signIn(credentialsFromForm(new FormData(event.currentTarget))); }}>
+              <label>Email<input name="email" type="email" autoComplete="username" required /></label>
+              <label>Password<input name="password" type="password" autoComplete={authMode === "sign-up" ? "new-password" : "current-password"} required /></label>
+              <button className="primary" type="submit" disabled={authBusy}>{authMode === "sign-up" ? "Create account" : "Sign in"}</button>
+              {authMode === "sign-in" && <button type="button" className="linkButton" onClick={() => { setAuthMode("request-reset"); setAccessError(""); setAuthNotice(""); }}>Forgot password?</button>}
+              <button type="button" className="linkButton" onClick={() => { setAuthMode(authMode === "sign-up" ? "sign-in" : "sign-up"); setAccessError(""); setAuthNotice(""); }}>
+                {authMode === "sign-up" ? "I already have an account" : "New here? Create an account"}
+              </button>
+            </form>
+          )}
+          {attemptedEmail && accessError && <p className="attemptedEmail">Attempted email: <b>{attemptedEmail}</b></p>}
+          {accessError && <p className="formError" role="alert">{accessError}</p>}
+          {authNotice && <p className="formNotice" role="status">{authNotice}</p>}
+          {signedInEmail && !operatorReady && <button type="button" className="linkButton" onClick={() => void signOut()} disabled={authBusy}>Sign out</button>}
           <p className="customerAuthLink">
             Are you a customer? <a href="./customer/">Open the questionnaire</a>
           </p>
@@ -549,6 +577,10 @@ export default function Home() {
             </p>
           </div>
           <div className="headerActions">
+            <span className="signedInAs">Signed in as <b>{signedInEmail}</b></span>
+            <button type="button" className="secondary" onClick={() => void signOut()} disabled={authBusy}>
+              Sign out
+            </button>
             {inProject && project && (
               <button className="primary" onClick={() => save()}>
                 Save review

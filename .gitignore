@@ -3,6 +3,7 @@ node_modules/
 .next-local-server-cache/
 out/
 coverage/
+tsconfig.tsbuildinfo
 .env*
 !.env.example
 *.log
